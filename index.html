@@ -263,7 +263,17 @@ footer li { margin-bottom: 4px; }
 .status-box h2 { font-size: 20px; }
 .status-box p { color: var(--text-2); max-width: 520px; margin: 6px auto 14px; }
 .pbar { height: 8px; max-width: 380px; margin: 0 auto; border-radius: 99px; background: color-mix(in srgb, var(--grid) 70%, transparent); overflow: hidden; }
-.pbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3b6cf0, #7a4ff0, #f0459e); transition: width .3s; }
+.pbar { position: relative; }
+.pbar i { display: block; height: 100%; width: 0; min-width: 14%; border-radius: inherit; transition: width .4s ease;
+  background: linear-gradient(90deg, #3b6cf0, #7a4ff0, #f0459e, #7a4ff0, #3b6cf0); background-size: 200% 100%; animation: pbflow 1.6s linear infinite; position: relative; overflow: hidden; }
+.pbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 0%, rgba(255,255,255,.55) 50%, transparent 100%); transform: translateX(-100%); animation: pbshine 1.3s ease-in-out infinite; }
+.pbar::after { content: ""; position: absolute; top: 0; bottom: 0; width: 22%; border-radius: inherit; background: linear-gradient(90deg, transparent, color-mix(in srgb, #7a4ff0 45%, transparent), transparent); animation: pbscan 1.8s ease-in-out infinite; }
+@keyframes pbflow { to { background-position: -200% 0; } }
+@keyframes pbshine { to { transform: translateX(100%); } }
+@keyframes pbscan { 0% { left: -22%; } 100% { left: 100%; } }
+.status-box h2::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: pbdots 1.2s steps(4) infinite; }
+@keyframes pbdots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+@media (prefers-reduced-motion: reduce) { .pbar i, .pbar i::after, .pbar::after, .status-box h2::after { animation: none; } }
 .star { font-size: 20px; line-height: 1; width: 40px; height: 40px; flex: none; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; }
 .star.on { color: #f0459e; border-color: #f0459e; }
 .star:hover { border-color: #f0459e; }
@@ -462,6 +472,8 @@ select, .search-row select { border: 0; border-radius: 12px; background-color: v
   body { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
   .spot { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
   .sp-name { font-size: 22px; }
+  #spot .fc-leg, #spot .hint, #spot .sb-leg, #favMain .bar-head .hint, #v-karte .hint, #v-suche .hint { display: none; }
+  body.kb .tabs { display: none; }
 }
 .sp-head > :first-child { min-width: 0; }
 .sp-name, .ft-n { overflow-wrap: break-word; }
@@ -498,7 +510,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
         <div class="txt" id="heroTxt"></div>
       </div>
       <div class="card status-box" id="favStatus" hidden>
-        <h2 id="fsTitle">Lade deine Favoriten …</h2>
+        <h2 id="fsTitle">Lade deine Favoriten</h2>
         <p id="fsMsg"></p>
         <div class="pbar"><i id="fsFill"></i></div>
       </div>
@@ -573,7 +585,7 @@ const MKEYS = Object.keys(MODELS);
 const HVARS = ['precipitation', 'temperature_2m', 'freezing_level_height', 'wind_gusts_10m', 'cloud_cover',
   'snow_depth', 'wind_speed_10m', 'wind_direction_10m', 'sunshine_duration'];
 const LEVELS = [[50, 'epic', 'Epic Powder'], [35, 'big', 'Big Powder'], [20, 'powder', 'Powder Alert']];
-const MIN_AGREEMENT = 0.5, WATCH_CM = 15, FORECAST_DAYS = 7, PAST_DAYS = 7, BACK_DAYS = 6, CACHE_MIN = 45;
+const MIN_AGREEMENT = 0.5, WATCH_CM = 15, FORECAST_DAYS = 7, PAST_DAYS = 7, BACK_DAYS = 6, CACHE_MIN = 60, GRID_CACHE_MIN = 180, STALE_MIN = 360;
 const GRID_MODELS = ['icon_seamless', 'ecmwf_ifs', 'meteofrance_seamless'];
 const AV_LEVEL = { low: 1, moderate: 2, considerable: 3, high: 4, very_high: 5 };
 const AV_PROBLEM = { new_snow: 'Neuschnee', wind_slab: 'Triebschnee', persistent_weak_layers: 'Altschnee', wet_snow: 'Nassschnee',
@@ -610,14 +622,23 @@ async function getJSON(url, tries = 3) {
     try {
       const res = await fetch(url);
       if (res.status === 429) {
-        // Open-Meteo-Limit pro Minute erreicht: warten und nochmal versuchen
+        // Open-Meteo-Limit pro Minute erreicht: mit sichtbarem Countdown warten und nochmal versuchen
         err = new Error('Der Wetterdienst meldet zu viele Abfragen in kurzer Zeit. Bitte in einer Minute „Aktualisieren“ klicken.');
-        if (k < tries - 1) { window.paWait && window.paWait(true); await new Promise(r => setTimeout(r, 30000)); window.paWait && window.paWait(false); }
+        if (k < tries - 1) {
+          for (let sec = 20; sec > 0; sec--) { window.paWait && window.paWait(sec); await new Promise(r => setTimeout(r, 1000)); }
+          window.paWait && window.paWait(0);
+        }
         continue;
       }
+      if (res.status === 404) { const e = new Error('HTTP 404'); e.final = true; throw e; }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return await res.json();
-    } catch (e) { err = e; await new Promise(r => setTimeout(r, 800 * (k + 1))); }
+    } catch (e) {
+      err = e;
+      // fehlende Datei (z. B. Lawinenbericht in anderer Sprache) sofort melden, sonst kurz warten
+      if (e.final || k === tries - 1) break;
+      await new Promise(r => setTimeout(r, 600 * (k + 1)));
+    }
   }
   throw err;
 }
@@ -992,7 +1013,7 @@ const STORE = {
     } catch (e) { /* egal */ }
   },
 };
-const fresh = (v) => v && Date.now() - v.ts < CACHE_MIN * 60e3;
+const fresh = (v, min = CACHE_MIN) => v && Date.now() - v.ts < min * 60e3;
 
 // ---------- Skigebiete: Stammdaten -> Bericht ----------
 function entry(id) {
@@ -1001,13 +1022,16 @@ function entry(id) {
     ref: Math.round((r.b + 0.7 * (r.t - r.b)) / 10) * 10, km_runs: r.km, lifts: r.li, web: r.w, ar: r.ar, ap: r.ap };
 }
 
-/* Lädt Berichte für die angegebenen Skigebiete (ids). Frische Ergebnisse kommen aus dem Speicher. */
-async function loadReports(ids, onStatus, force) {
+/* Lädt Berichte für die angegebenen Skigebiete (ids). Frische Ergebnisse kommen aus dem Speicher.
+   Mit opts.stale werden auch ältere Einträge (bis 6 h) sofort geliefert; ihre ids stehen in out.staleIds. */
+async function loadReports(ids, onStatus, force, opts = {}) {
   STORE.prune();
   const out = {}, need = [];
   for (const id of ids) {
     const c = !force && STORE.get('r5_' + id);
-    if (fresh(c)) out[id] = c.r; else { const e = entry(id); if (e) need.push(e); }
+    if (fresh(c)) out[id] = c.r;
+    else if (opts.stale && fresh(c, STALE_MIN)) { out[id] = c.r; (opts.staleIds = opts.staleIds || []).push(id); }
+    else { const e = entry(id); if (e) need.push(e); }
   }
   if (need.length) {
     onStatus && onStatus(`Lade Wettermodelle für ${need.length} Skigebiet${need.length > 1 ? 'e' : ''} …`, 0.1);
@@ -1045,7 +1069,7 @@ async function loadGrid(b, step, onProgress) {
   const lat0 = Math.floor(b.lat0 / step) * step, lon0 = Math.floor(b.lon0 / step) * step;
   const nlat = Math.max(2, Math.ceil((b.lat1 - lat0) / step) + 1), nlon = Math.max(2, Math.ceil((b.lon1 - lon0) / step) + 1);
   const key = 'g2_' + [lat0, lon0, nlat, nlon, step].map(v => +(+v).toFixed(3)).join('_');
-  const c = STORE.get(key); if (fresh(c)) return c.g;
+  const c = STORE.get(key); if (fresh(c, GRID_CACHE_MIN)) return c.g;
   const pts = [];
   for (let i = 0; i < nlat; i++) for (let j = 0; j < nlon; j++) pts.push([+(lat0 + i * step).toFixed(3), +(lon0 + j * step).toFixed(3)]);
   const chunks = []; for (let i = 0; i < pts.length; i += 50) chunks.push(pts.slice(i, i + 50));
@@ -1319,6 +1343,29 @@ document.addEventListener('click', (e) => {
   e.stopPropagation(); toggleFav(b.dataset.fav);
 }, true);
 
+// Wetterdienst-Limit: Countdown in allen sichtbaren Statuszeilen
+window.paWait = (sec) => {
+  const t = sec ? `Wetterdienst ausgelastet – neuer Versuch in ${sec} s` : 'Lade weiter …';
+  ['spMsg', 'fsMsg'].forEach(id => { const el = $(id); if (el) el.textContent = t; });
+  if ($('mapLoad') && $('mapLoad').classList.contains('on')) $('mapLoad').textContent = t;
+};
+// Handy-Tastatur: Tab-Leiste ausblenden, solange ein Eingabefeld aktiv ist (sonst springt sie über die Tastatur)
+document.addEventListener('focusin', (e) => { if (e.target.matches('input, select, textarea')) document.body.classList.add('kb'); });
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('input, select, textarea')) document.body.classList.remove('kb'); }, 100));
+// ältere Daten sofort zeigen und im Hintergrund still erneuern
+let refreshing = false;
+async function refreshStale(ids) {
+  if (!ids || !ids.length || refreshing) return;
+  refreshing = true;
+  try {
+    const reps = await loadReports(ids, null, true);
+    reps.forEach(r => { DATA[r.id] = r; });
+    if (FAV.length) drawFavorites();
+    if (spot.id && ids.includes(spot.id) && $('spot').querySelector('.sp-sec')) { const y = $('spot').scrollTop; renderSpot(); $('spot').scrollTop = y; }
+  } catch (e) { console.warn('Aktualisierung', e); }
+  refreshing = false;
+}
+
 // ================= Tab 1: Favoriten =================
 let favSeq = 0;
 async function renderFavorites(force) {
@@ -1331,8 +1378,10 @@ async function renderFavorites(force) {
     const st = (msg, p) => { $('fsMsg').textContent = msg; $('fsFill').style.width = Math.round(p * 100) + '%'; };
     st('Lade Wettermodelle, Lawinenberichte und Messwerte …', 0.05);
     try {
-      const reps = await loadReports(force ? FAV : missing, st, force);
+      const opts = { stale: !force };
+      const reps = await loadReports(force ? FAV : missing, st, force, opts);
       reps.forEach(r => { DATA[r.id] = r; });
+      if (opts.staleIds) setTimeout(() => refreshStale(opts.staleIds), 300);
     } catch (e) {
       console.error(e);
       if (my === favSeq) { $('fsTitle').textContent = 'Das hat nicht geklappt'; $('fsMsg').textContent = e && e.message && !/fetch|network/i.test(e.message) ? e.message : 'Die Daten konnten nicht geladen werden. Internetverbindung prüfen und „Aktualisieren“ klicken.'; }
@@ -1486,11 +1535,13 @@ async function openReport(id, day) {
   if (!DATA[id]) {
     $('spot').innerHTML = `<div class="sp-head"><div><div class="sp-name">${esc(e.name)}</div><div class="sub">${e.region ? esc(e.region) + ', ' : ''}${esc(COUNTRY[e.country] || e.country)} · ${e.base}–${e.top} m</div></div>
       <button class="sp-x" id="spClose" aria-label="Schließen">×</button></div>
-      <div class="status-box"><h2>Lade Bericht …</h2><p id="spMsg">Wettermodelle, Lawinenbericht und Messwerte</p><div class="pbar"><i id="spFill"></i></div></div>`;
+      <div class="status-box"><h2>Lade Bericht</h2><p id="spMsg">Wettermodelle, Lawinenbericht und Messwerte</p><div class="pbar"><i id="spFill"></i></div></div>`;
     $('spClose').onclick = closeReport;
     try {
-      const [r] = await loadReports([id], (msg, p) => { if (my === spot.seq && $('spFill')) { $('spFill').style.width = Math.round(p * 100) + '%'; $('spMsg').textContent = msg; } });
+      const opts = { stale: true };
+      const [r] = await loadReports([id], (msg, p) => { if (my === spot.seq && $('spFill')) { $('spFill').style.width = Math.round(p * 100) + '%'; $('spMsg').textContent = msg; } }, false, opts);
       DATA[id] = r;
+      if (opts.staleIds) setTimeout(() => refreshStale(opts.staleIds), 300);
     } catch (err) {
       console.error(err);
       if (my === spot.seq && $('spMsg')) { $('spMsg').textContent = err && err.message && !/fetch|network/i.test(err.message) ? err.message : 'Der Bericht konnte nicht geladen werden. Internetverbindung prüfen.'; }
@@ -1523,12 +1574,6 @@ function renderSpot() {
     <div class="sp-fav">${starBtn(r.id)}<button class="sp-x" id="spClose" aria-label="Schließen">×</button></div>
   </div>
 
-  <section class="sp-sec">${nowStrip(r)}</section>
-  <section class="sp-sec">
-    <h3 class="sp-h">7-Tage-Vorhersage <small>auf ${r.ref} m</small></h3>
-    ${forecastTable(r, spot.day)}
-  </section>
-
   <section class="sp-sec">
     <h3 class="sp-h">Schnee <small>gefallen und erwartet, auf ${r.ref} m</small></h3>
     <div class="chips">${cumLbl.map((l, i) => `<div><div class="k">${l}</div><div class="v">${fmt(r.cum && r.cum[i])}<small> cm</small></div></div>`).join('')}
@@ -1538,13 +1583,14 @@ function renderSpot() {
       <div class="v">${r.snow_depth == null ? '–' : r.snow_depth} <small>cm laut Modell auf ${r.ref} m</small></div><div class="s">${stationHtml(r)}</div></div>
   </section>
 
+  <section class="sp-sec">${nowStrip(r)}</section>
   <section class="sp-sec">
-    <h3 class="sp-h">Lawinenbericht <small>heute</small></h3>
-    ${avalancheHtml(r.avalanche)}
+    <h3 class="sp-h">7-Tage-Vorhersage <small>auf ${r.ref} m</small></h3>
+    ${forecastTable(r, spot.day)}
   </section>
 
   <section class="sp-sec">
-    <h3 class="sp-h">Powder-Detail <small>${dayLabel(d.date, true)} · anderen Tag oben in der Vorhersage wählen</small></h3>
+    <h3 class="sp-h">Powder-Detail <small>${dayLabel(d.date, true)}</small></h3>
     <div class="sp-rating" style="background:${col};color:${ink}">
       <div><div class="k">Powder-Rating · ${dayLabel(d.date, true)}</div><div class="lbl">${esc(rt.label)}</div><div class="sc">${fmt(rt.score, 1)} / 10</div></div>
       <div class="right"><div class="cm">${d.n ? fmt(d.med) : '–'}<small> cm</small></div><div class="k">Neuschnee bis 9 Uhr${d.n ? ` · Modelle ${fmt(d.min)}–${fmt(d.max)} cm` : ''}</div></div>
@@ -1564,6 +1610,11 @@ function renderSpot() {
     <div id="spTimeline">${timelineSvg(r, d)}</div>
     <h3 class="sp-h">Was sagen die Modelle? <small>Neuschnee 24 h bis 9 Uhr</small></h3>
     ${modelBars(d)}
+  </section>
+
+  <section class="sp-sec">
+    <h3 class="sp-h">Lawinenbericht <small>heute</small></h3>
+    ${avalancheHtml(r.avalanche)}
   </section>
 
   <h3 class="sp-h">Kurz zusammengefasst</h3>
