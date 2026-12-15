@@ -530,7 +530,7 @@ details summary { cursor: pointer; color: var(--accent); font-weight: 600; }
         <h2>Schneekarte</h2>
         <div class="seg" id="mapDays"></div>
       </div>
-      <p class="hint" id="mapHint">Neuschnee pro Tag auf 1800 m Höhe (Mittelwert aus ICON, ECMWF und Météo-France), Tiefland unter 500 m ausgeblendet. Hineinzoomen lädt den Ausschnitt genauer, überall in Europa. Punkte = Skigebiete, anklicken für den Bericht.</p>
+      <p class="hint" id="mapHint">Neuschnee (Mittelwert aus ICON, ECMWF und Météo-France), eingefärbt auf dem Gelände: Täler bleiben weiß, nach oben hin wird es kräftiger (Wert gilt für 1800 m, darunter weniger, darüber etwas mehr). Hineinzoomen lädt den Ausschnitt genauer, überall in Europa. Punkte = Skigebiete, anklicken für den Bericht.</p>
       <div id="map"><div class="map-day-label" id="mapDayLabel"></div><div class="map-load" id="mapLoad">Lade Ausschnitt …</div></div>
       <div class="legend" id="mapLegend"></div>
     </div>
@@ -1641,7 +1641,7 @@ function bindTimeline(r) {
 }
 
 // ================= Tab 3: Karte =================
-const MAP_RAMP = ['#a9d4ff', '#5aa6f5', '#3b6cf0', '#7a4ff0', '#b546e6', '#f0459e'];
+const MAP_RAMP = ['#cde4ff', '#78b4fa', '#4678f0', '#6e55eb', '#a546e1', '#f53c78'];
 const STOPS = [[0.5, [169, 212, 255, 0]], [1, [169, 212, 255, .35]], [5, [90, 166, 245, .5]], [10, [59, 108, 240, .6]],
   [20, [122, 79, 240, .66]], [35, [181, 70, 230, .72]], [50, [240, 69, 158, .78]], [90, [255, 95, 183, .85]]];
 const ALPS = { lat0: 43.4, lat1: 48.4, lon0: 5.0, lon1: 17.0 }, ALPS_STEP = 0.5;
@@ -1652,41 +1652,6 @@ function colorFor(v) {
   return STOPS[STOPS.length - 1][1];
 }
 const gridVals = (g, sel) => sel === 'next' ? g.next : sel === 'past' ? g.past : g.days[sel];
-function snowImage(g, sel) {
-  const vals = gridVals(g, sel), S = 22, nx = g.nlon, ny = g.nlat, W = nx * S, H = ny * S;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), at = (i, j) => vals[i * nx + j];
-  for (let y = 0; y < H; y++) {
-    const gi = Math.max(0, Math.min(ny - 1, (ny - 1) - ((y + 0.5) / S - 0.5))), i0 = Math.floor(gi), i1 = Math.min(ny - 1, i0 + 1), ti = gi - i0;
-    for (let x = 0; x < W; x++) {
-      const gj = Math.max(0, Math.min(nx - 1, (x + 0.5) / S - 0.5)), j0 = Math.floor(gj), j1 = Math.min(nx - 1, j0 + 1), tj = gj - j0;
-      const sj = tj * tj * (3 - 2 * tj), si = ti * ti * (3 - 2 * ti);
-      // ausgeblendete Punkte (Tiefland) zählen nicht mit, sondern lassen die Farbe weich auslaufen
-      let vs = 0, ws = 0;
-      for (const [a, wgt] of [[at(i0, j0), (1 - sj) * (1 - si)], [at(i0, j1), sj * (1 - si)], [at(i1, j0), (1 - sj) * si], [at(i1, j1), sj * si]]) if (a != null) { vs += a * wgt; ws += wgt; }
-      const v = ws > 0 ? vs / ws : null, mask = Math.min(1, ws * 1.6);
-      const c = colorFor(v), p = (y * W + x) * 4;
-      const ex = Math.min((x + 0.5) / S, nx - (x + 0.5) / S), ey = Math.min((y + 0.5) / S, ny - (y + 0.5) / S);
-      const e = Math.max(0, Math.min(1, (Math.min(ex, ey) - 0.3) / 1.6)), fade = e * e * (3 - 2 * e);
-      // auch unsichtbare Pixel bekommen eine helle Farbe, sonst entstehen beim Skalieren dunkle Ränder
-      const rgb = c[3] > 0 ? c : [169, 212, 255]; img.data[p] = rgb[0]; img.data[p + 1] = rgb[1]; img.data[p + 2] = rgb[2]; img.data[p + 3] = Math.max(3, Math.round(c[3] * fade * mask * 255));
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return cv.toDataURL();
-}
-function corners(g) {
-  const h = g.step / 2, lat1 = g.lat0 + (g.nlat - 1) * g.step, lon1 = g.lon0 + (g.nlon - 1) * g.step;
-  return [[g.lon0 - h, lat1 + h], [lon1 + h, lat1 + h], [lon1 + h, g.lat0 - h], [g.lon0 - h, g.lat0 - h]];
-}
-function valueAt(lat, lon) {
-  for (const g of [mapState.det, mapState.base]) {
-    if (!g) continue;
-    const i = Math.round((lat - g.lat0) / g.step), j = Math.round((lon - g.lon0) / g.step);
-    if (i >= 0 && j >= 0 && i < g.nlat && j < g.nlon) return gridVals(g, mapState.sel)[i * g.nlon + j];
-  }
-  return null;
-}
 function resortGeo() {
   return { type: 'FeatureCollection', features: BASE.resorts.map(r => ({ type: 'Feature', properties: { id: r.id, name: r.n, fav: isFav(r.id) ? 1 : 0, km: r.km }, geometry: { type: 'Point', coordinates: [r.lo, r.la] } })) };
 }
@@ -1707,23 +1672,106 @@ function setSel(sel) {
   $('mapDayLabel').textContent = mapState.base ? selLabel(sel) : 'Lade Schneekarte …';
   drawOverlays();
 }
-function drawOverlays() {
-  const m = mapState.map; if (!m || !m.getSource('gBase')) return;
-  for (const [id, g] of [['gBase', mapState.base], ['gDet', mapState.det]]) {
-    const src = m.getSource(id);
-    if (!g) { if (src) m.getSource(id).updateImage({ url: BLANK, coordinates: corners({ lat0: 0, lon0: 0, step: 0.01, nlat: 2, nlon: 2 }) }); continue; }
-    src.updateImage({ url: snowImage(g, mapState.sel), coordinates: corners(g) });
-  }
+// ---------- Gelände-Einfärbung: Schnee-Raster × Höhenmodell, pro Kartenkachel berechnet ----------
+// Farbe nur dort, wo das Gelände hoch genug ist; nach oben hin kräftiger (mehr Schnee in der Höhe).
+const TERRAIN_SRC = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
+let terrainVer = 0;
+function sampleGrid(g, lat, lon) {
+  const vals = gridVals(g, mapState.sel); if (!vals) return null;
+  const fi = (lat - g.lat0) / g.step, fj = (lon - g.lon0) / g.step;
+  if (fi < -0.5 || fj < -0.5 || fi > g.nlat - 0.5 || fj > g.nlon - 0.5) return undefined;
+  const ci = Math.max(0, Math.min(g.nlat - 1, fi)), cj = Math.max(0, Math.min(g.nlon - 1, fj));
+  const i0 = Math.floor(ci), j0 = Math.floor(cj), i1 = Math.min(g.nlat - 1, i0 + 1), j1 = Math.min(g.nlon - 1, j0 + 1);
+  const ti = ci - i0, tj = cj - j0;
+  let vs = 0, ws = 0;
+  const add = (i, j, w) => { const v = vals[i * g.nlon + j]; if (v != null && w > 0) { vs += v * w; ws += w; } };
+  add(i0, j0, (1 - ti) * (1 - tj)); add(i0, j1, (1 - ti) * tj); add(i1, j0, ti * (1 - tj)); add(i1, j1, ti * tj);
+  return ws > 0 ? vs / ws : null;
 }
-const BLANK = (() => { const c = document.createElement('canvas'); c.width = c.height = 2; return c.toDataURL(); })();
+function snowAt(lat, lon) {
+  for (const g of [mapState.det, mapState.base]) { if (!g) continue; const v = sampleGrid(g, lat, lon); if (v !== undefined) return v; }
+  return null;
+}
+async function decodePng(buf) {
+  const bmp = await createImageBitmap(new Blob([buf], { type: 'image/png' }));
+  const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+  const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
+  return ctx.getImageData(0, 0, bmp.width, bmp.height);
+}
+async function encodePng(img) {
+  const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(img.width, img.height) : Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+  cv.getContext('2d').putImageData(img, 0, 0);
+  const blob = cv.convertToBlob ? await cv.convertToBlob({ type: 'image/png' }) : await new Promise(r => cv.toBlob(r, 'image/png'));
+  return blob.arrayBuffer();
+}
+const EMPTY_PNG = (() => { let p = null; return () => p || (p = encodePng(new ImageData(1, 1))); })();
+function terrainColor(v) {
+  // kräftige, deckende Farben wie auf einer Schneekarte
+  if (v == null || v < 0.5) return null;
+  const st = [[0.5, [205, 228, 255]], [3, [120, 180, 250]], [8, [70, 120, 240]], [15, [110, 85, 235]], [25, [165, 70, 225]], [40, [225, 65, 170]], [60, [245, 60, 120]]];
+  if (v >= st[st.length - 1][0]) return st[st.length - 1][1];
+  for (let i = 1; i < st.length; i++) if (v <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], t = (v - a) / (b - a); return ca.map((x, k) => x + (cb[k] - x) * t); }
+  return null;
+}
+async function snowTile(params, abort) {
+  const m = params.url.match(/snowt:\/\/(\d+)\/(\d+)\/(\d+)/); if (!m) return { data: await EMPTY_PNG() };
+  const z = +m[1], x = +m[2], y = +m[3], n = 2 ** z;
+  // Kachel-Ausdehnung prüfen: außerhalb der geladenen Raster nichts rechnen
+  const lonW = x / n * 360 - 180, lonE = (x + 1) / n * 360 - 180;
+  const latOf = (yy) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yy / n))) * 180 / Math.PI;
+  const latN = latOf(y), latS = latOf(y + 1);
+  const covers = [mapState.det, mapState.base].some(g => g && latN > g.lat0 - g.step && latS < g.lat0 + g.nlat * g.step && lonE > g.lon0 - g.step && lonW < g.lon0 + g.nlon * g.step);
+  if (!covers) return { data: await EMPTY_PNG() };
+  const res = await fetch(`${TERRAIN_SRC}${z}/${x}/${y}.png`, { signal: abort && abort.signal });
+  if (!res.ok) return { data: await EMPTY_PNG() };
+  const dem = await decodePng(await res.arrayBuffer());
+  const W = dem.width, H = dem.height, d = dem.data, out = new ImageData(W, H), o = out.data;
+  const E = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) E[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+  // Pixelgröße in Metern für die Hangschattierung (eingebrannt, damit die Farben kräftig bleiben)
+  const mpp = 40075016 * Math.cos((latN + latS) / 2 * Math.PI / 180) / (W * n), ex = 1.6;
+  const lx = -0.5, ly = -0.5, lz = 0.707; // Licht von Nordwesten
+  // Schneewerte auf einem gröberen Raster (16 px) vorrechnen und dazwischen weich interpolieren
+  const G = 16, gw = W / G + 1, gh = H / G + 1, sv = new Float32Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) { const lat = latOf(y + gy * G / H); for (let gx = 0; gx < gw; gx++) { const v = snowAt(lat, lonW + (lonE - lonW) * gx * G / W); sv[gy * gw + gx] = v == null ? -1 : v; } }
+  for (let py = 0; py < H; py++) {
+    const fy = py / G, y0 = Math.floor(fy), ty = fy - y0;
+    for (let px = 0; px < W; px++) {
+      const p = (py * W + px) * 4;
+      const elev = E[py * W + px];
+      if (elev < 750) continue;
+      const fx = px / G, x0 = Math.floor(fx), tx = fx - x0;
+      let vs = 0, ws = 0;
+      for (const [k, w] of [[y0 * gw + x0, (1 - tx) * (1 - ty)], [y0 * gw + x0 + 1, tx * (1 - ty)], [(y0 + 1) * gw + x0, (1 - tx) * ty], [(y0 + 1) * gw + x0 + 1, tx * ty]]) if (sv[k] >= 0) { vs += sv[k] * w; ws += w; }
+      if (ws < 0.3) continue;
+      // Rasterwert gilt für 1800 m; darunter weniger Schnee (Schneefallgrenze), darüber etwas mehr
+      const f = Math.max(0, Math.min(1.3, (elev - 750) / 1050));
+      const c = terrainColor(vs / ws * f); if (!c) continue;
+      const a = Math.min(1, (elev - 750) / 350) * Math.min(1, ws * 1.4);
+      const xl = E[py * W + Math.max(0, px - 1)], xr = E[py * W + Math.min(W - 1, px + 1)];
+      const yu = E[Math.max(0, py - 1) * W + px], yd = E[Math.min(H - 1, py + 1) * W + px];
+      const gx = (xr - xl) / (2 * mpp) * ex, gy = (yd - yu) / (2 * mpp) * ex, nl = Math.hypot(gx, gy, 1);
+      const lit = (-gx * lx - gy * ly + lz) / nl; // 0 … 1
+      const sh = Math.max(0.42, Math.min(1.18, 0.35 + lit * 0.95));
+      o[p] = Math.min(255, c[0] * sh); o[p + 1] = Math.min(255, c[1] * sh); o[p + 2] = Math.min(255, c[2] * sh); o[p + 3] = Math.round(245 * a);
+    }
+  }
+  return { data: await encodePng(out) };
+}
+// abgebrochene Kacheln (Tag gewechselt, weitergezoomt) still verwerfen
+if (window.maplibregl) maplibregl.addProtocol('snowt', async (params, abort) => { try { return await snowTile(params, abort); } catch (e) { return { data: await EMPTY_PNG() }; } });
+function drawOverlays() {
+  const m = mapState.map; if (!m || !m.getSource('snowTerrain')) return;
+  m.getSource('snowTerrain').setTiles([`snowt://{z}/{x}/{y}?v=${++terrainVer}`]);
+}
 function initMap() {
-  const labels = ['1', '5', '10', '20', '35', '50+'];
-  $('mapLegend').innerHTML = 'Neuschnee in cm: ' + MAP_RAMP.map((c, i) => `<span><i style="background:${c}"></i>${labels[i]}</span>`).join('') + ' · <span><i style="background:#f0459e;border-radius:50%"></i>Favorit</span>';
+  const labels = ['1', '3', '8', '15', '25', '60+'];
+  $('mapLegend').innerHTML = 'Neuschnee in cm: ' + MAP_RAMP.map((c, i) => `<span><i style="background:${c}"></i>${labels[i]}</span>`).join('') + ' · <span><i style="background:#ff2d75;border-radius:50%"></i>Favorit</span>';
   drawDayButtons(); setSel(mapState.sel);
   if (!window.maplibregl) { $('map').innerHTML = '<div id="mapFallback">Die Karte braucht eine Internetverbindung (Kartenbibliothek konnte nicht geladen werden).</div>'; return; }
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   const map = new maplibregl.Map({
-    container: 'map', style: `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`,
+    container: 'map', style: 'https://tiles.openfreemap.org/styles/positron',
     bounds: [[ALPS.lon0 + 0.5, ALPS.lat0 + 0.3], [ALPS.lon1 - 0.5, ALPS.lat1 - 0.3]], pitch: 0, maxPitch: 0,
     dragRotate: false, pitchWithRotate: false, touchPitch: false,
     attributionControl: { compact: true, customAttribution: 'Relief: Mapzen/AWS Terrain Tiles · Wetter: Open-Meteo · Skigebiete: OpenSkiMap' },
@@ -1733,30 +1781,30 @@ function initMap() {
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('load', () => {
     const firstSymbol = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
-    map.addSource('dem-hs', { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 12 });
-    map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-hs', paint: { 'hillshade-exaggeration': dark ? 0.35 : 0.6, 'hillshade-shadow-color': dark ? '#000000' : '#4a5b70', 'hillshade-highlight-color': dark ? '#3a3a3a' : '#ffffff', 'hillshade-accent-color': dark ? '#111' : '#8899aa' } }, firstSymbol);
-    const blankCorners = corners({ lat0: 0, lon0: 0, step: 0.01, nlat: 2, nlon: 2 });
-    for (const id of ['gBase', 'gDet']) {
-      map.addSource(id, { type: 'image', url: BLANK, coordinates: blankCorners });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 200, 'raster-resampling': 'linear' } }, firstSymbol);
-    }
+    map.addSource('dem-hs', { type: 'raster-dem', tiles: [TERRAIN_SRC + '{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 12 });
+    map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-hs', paint: { 'hillshade-exaggeration': 0.7, 'hillshade-illumination-direction': 315, 'hillshade-shadow-color': '#3d4b60', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#55657a' } }, firstSymbol);
+    map.addSource('snowTerrain', { type: 'raster', tiles: [`snowt://{z}/{x}/{y}?v=${terrainVer}`], tileSize: 256, maxzoom: 12 });
+    map.addLayer({ id: 'snowTerrain', type: 'raster', source: 'snowTerrain', paint: { 'raster-opacity': 1, 'raster-fade-duration': 250, 'raster-resampling': 'linear' } }, firstSymbol);
     map.addSource('resorts', { type: 'geojson', data: resortGeo() });
     map.addLayer({ id: 'resort-dots', type: 'circle', source: 'resorts', paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'fav'], 1], 5, 2.2], 8, ['case', ['==', ['get', 'fav'], 1], 7, 3.5], 11, ['case', ['==', ['get', 'fav'], 1], 9, 6]],
-      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'fav'], 1], 1, 0.75], 8, ['case', ['==', ['get', 'fav'], 1], 1, 0.95]],
-      'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'fav'], 1], 1, 0], 8, 1],
-      'circle-color': ['case', ['==', ['get', 'fav'], 1], '#f0459e', dark ? '#efefef' : '#191919'], 'circle-stroke-color': dark ? '#191919' : '#ffffff', 'circle-stroke-width': 1.5 } });
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'fav'], 1], 6, 2.4], 8, ['case', ['==', ['get', 'fav'], 1], 8, 4.5], 11, ['case', ['==', ['get', 'fav'], 1], 10, 7]],
+      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 6.6, ['case', ['==', ['get', 'fav'], 1], 1, 0], 7.4, ['case', ['==', ['get', 'fav'], 1], 1, 0.95], 8, 1],
+      'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 6.6, ['case', ['==', ['get', 'fav'], 1], 1, 0], 7.4, ['case', ['==', ['get', 'fav'], 1], 1, 0.95], 8, 1],
+      'circle-color': ['case', ['==', ['get', 'fav'], 1], '#ff2d75', '#14202e'], 'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 5, 1.2, 8, 2.2, 11, 3] } });
     map.addLayer({ id: 'resort-labels', type: 'symbol', source: 'resorts', filter: ['any', ['==', ['get', 'fav'], 1], ['>=', ['zoom'], 7.5]],
       layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, -0.9], 'text-anchor': 'bottom', 'text-optional': true,
         'symbol-sort-key': ['-', 0, ['+', ['*', ['get', 'fav'], 1000], ['get', 'km']]] },
-      paint: { 'text-color': dark ? '#efefef' : '#191919', 'text-halo-color': dark ? '#191919' : '#ffffff', 'text-halo-width': 1.6 } });
+      paint: { 'text-color': '#14202e', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 } });
+    const hidden = (f) => map.getZoom() < 6.6 && !f.properties.fav;
     map.on('mousemove', 'resort-dots', (e) => {
+      if (hidden(e.features[0])) { map.getCanvas().style.cursor = ''; hideTip(); return; }
       map.getCanvas().style.cursor = 'pointer';
-      const p = e.features[0].properties, c = e.features[0].geometry.coordinates, v = valueAt(c[1], c[0]);
+      const p = e.features[0].properties, c = e.features[0].geometry.coordinates, v = snowAt(c[1], c[0]);
       showTip(e.originalEvent, `<b>${esc(p.name)}</b>${v != null ? `${fmt(v)} cm · ${esc(selLabel(mapState.sel))}<br>` : ''}<span style="color:var(--text-2)">Klick für den Bericht</span>`);
     });
     map.on('mouseleave', 'resort-dots', () => { map.getCanvas().style.cursor = ''; hideTip(); });
-    map.on('click', 'resort-dots', (e) => { hideTip(); openReport(e.features[0].properties.id); });
+    map.on('click', 'resort-dots', (e) => { if (hidden(e.features[0])) return; hideTip(); openReport(e.features[0].properties.id); });
     map.on('moveend', () => { clearTimeout(mapState.timer); mapState.timer = setTimeout(loadDetail, 700); });
     loadBase();
   });
