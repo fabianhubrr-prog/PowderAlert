@@ -365,6 +365,7 @@ footer li { margin-bottom: 4px; }
 .hb .ha { font-size: 11.5px; font-weight: 650; width: 100%; text-align: center; padding: 3px 0; border-radius: 4px; white-space: nowrap; }
 .hb .ha.rain { background: rgba(59, 140, 240, calc(.12 + var(--a) * .6)); }
 .hb .ha.snow { background: rgba(122, 79, 240, calc(.15 + var(--a) * .6)); }
+.hb .hsl { font-size: 10.5px; font-weight: 650; color: #4f8ff7; height: 15px; white-space: nowrap; }
 .hb .hw { font-size: 11px; color: var(--text-2); height: 16px; white-space: nowrap; }
 .fc { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .fc-col { position: relative; display: flex; flex-direction: column; align-items: stretch; text-align: center; font: inherit; color: var(--text); background: var(--surface);
@@ -384,6 +385,12 @@ footer li { margin-bottom: 4px; }
 .fc-sn small { display: block; font-size: 10.5px; font-weight: 500; color: var(--text-2); }
 .fc-col > span.fc-sn { white-space: normal; line-height: 1.2; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
 .fc-pp { color: var(--text-2); }
+.flk, .fc-col svg.flk, .wk-c svg.flk, .hb svg.flk { width: 9px !important; height: 9px !important; display: inline-block; flex: none; vertical-align: -0.5px; margin: 0 2px 0 0; }
+.fc-wx, .wk-wx { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; }
+.fc-wx > svg, .wk-wx > svg { position: relative; z-index: 1; }
+.sl-line { position: absolute; left: 0; right: 0; height: 0; z-index: 2; border-top: 1px solid color-mix(in srgb, var(--text) 22%, transparent); pointer-events: none; }
+.sl-line b { position: absolute; left: 3px; bottom: 1px; z-index: 2; font-size: 9px; font-weight: 600; line-height: 1; color: var(--text-2);
+  text-shadow: 0 0 3px var(--surface-2, var(--surface)), 0 0 3px var(--surface-2, var(--surface)); }
 .fc-pr { background: rgba(59, 140, 240, calc(var(--a) * .55)); font-weight: 600; }
 .fc-su { background: rgba(255, 201, 60, calc(var(--a) * .6)); font-weight: 600; }
 .fc-wi { font-weight: 600; } .fc-wi.strong { background: rgba(240, 90, 90, .35); }
@@ -1210,6 +1217,17 @@ const rangeTxt = (lo, hi, unit = ' cm') => {
   const a = Math.round(lo || 0), b = Math.round(hi);
   return a === b ? `${b}${unit}` : `${a}–${b}${unit}`;
 };
+// Schneefallgrenze (Nullgradgrenze minus ca. 300 m), auf 100 m gerundet
+const FLAKE = '<svg class="flk" width="9" height="9" viewBox="-5 -5 10 10" aria-hidden="true"><path d="M0-4.5V4.5M-3.9-2.25 3.9 2.25M-3.9 2.25 3.9-2.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const slTxt = (m) => m == null ? '–' : `${FLAKE}${Math.round(m / 100) * 100}`;
+// Zahl nur zeigen, wenn sich die Grenze gegenüber dem Vortag ändert (wie Höhenlinien-Beschriftung)
+function slLine(days, i) {
+  const ok = (k) => days[k] && days[k].snowline != null && ((days[k].wx || {}).precip || 0) >= 0.2;
+  if (!ok(i)) return '';
+  const m = Math.round(days[i].snowline / 100) * 100, prev = ok(i - 1) ? Math.round(days[i - 1].snowline / 100) * 100 : null;
+  const f = Math.max(0, Math.min(1, (days[i].snowline - 500) / 2500));
+  return `<span class="sl-line" style="top:${(8 + (1 - f) * 84).toFixed(1)}%" title="Schneefallgrenze ca. ${m} m">${m !== prev ? `<b>${m}</b>` : ''}</span>`;
+}
 const snowTxt = (v) => v == null ? '–' : v < 0.5 ? '–' : v < 1 ? '<1 cm' : fmt(v) + ' cm';
 
 // ---------- Jetzt + Stundenleiste (nächste 24 h in 3-h-Schritten) ----------
@@ -1226,18 +1244,20 @@ function nowStrip(r) {
     const sn = ix.reduce((a, i) => a + (H.snow[i] || 0), 0), pr = ix.reduce((a, i) => a + (H.pr[i] || 0), 0);
     const pp = Math.max(...ix.map(i => H.pp[i] || 0)), cl = Math.round(ix.reduce((a, i) => a + (H.cloud[i] || 0), 0) / 3);
     const gust = Math.max(...ix.map(i => H.gust[i] || 0)), dir = H.dir[k + 1];
-    blocks.push({ hh, day: H.t[k].slice(0, 10), t: H.temp[k + 1], sn, pr: Math.max(0, pr - sn / 1.2 * 0), pp, cl, gust, dir, night: hh + 1 < 7 || hh + 1 > 17 });
+    const flv = ix.map(i => H.fl[i]).filter(v => v != null), sl = flv.length ? flv.reduce((a, b) => a + b, 0) / flv.length - 300 : null;
+    blocks.push({ hh, sl, day: H.t[k].slice(0, 10), t: H.temp[k + 1], sn, pr: Math.max(0, pr - sn / 1.2 * 0), pp, cl, gust, dir, night: hh + 1 < 7 || hh + 1 > 17 });
   }
   const amount = (b) => b.sn >= 0.2 ? `${b.sn < 1 ? fmt(b.sn, 1) : fmt(b.sn)} cm` : b.pr >= 0.1 ? `${fmt(b.pr, b.pr < 1 ? 1 : 0)} l` : '';
   return `<div class="now">
     <div><div class="now-k"><b>Jetzt</b>${curTxt ? ' · ' + curTxt : ''}</div><div class="now-s">auf ${r.ref} m · Niederschlag-Wahrscheinlichkeit ${fmt(H.pp[i0])} %</div></div>
     <div class="now-t">${fmt(cur.t)}<small>°C</small></div></div>
-  <div class="hstrip">${blocks.map(b => `<div class="hb${b.hh === 0 ? ' mid' : ''}" title="${esc(`${dayLabel(b.day, true)} ${b.hh}–${b.hh + 3} Uhr: ${fmt(b.t)} °C, Niederschlag ${fmt(b.pr, 1)} mm (${b.pp} % der Modelle), Neuschnee ${fmt(b.sn, 1)} cm, Böen ${fmt(b.gust)} km/h`)}">
+  <div class="hstrip">${blocks.map(b => `<div class="hb${b.hh === 0 ? ' mid' : ''}" title="${esc(`${dayLabel(b.day, true)} ${b.hh}–${b.hh + 3} Uhr: ${fmt(b.t)} °C, Niederschlag ${fmt(b.pr, 1)} mm (${b.pp} % der Modelle), Neuschnee ${fmt(b.sn, 1)} cm${b.sl != null ? ', Schneefallgrenze ca. ' + Math.round(b.sl / 100) * 100 + ' m' : ''}, Böen ${fmt(b.gust)} km/h`)}">
       <span class="hh">${b.hh === 0 ? shortDay(b.day) : String(b.hh).padStart(2, '0') + ':00'}</span>
       ${wxSvg(b.cl, b.sn, b.pr, b.night, 40)}
       <span class="ht ${tCol(b.t)}">${fmt(b.t)}°</span>
       <span class="hp">${b.pp ? b.pp + ' %' : ''}</span>
       <span class="ha ${b.sn >= 0.2 ? 'snow' : b.pr >= 0.1 ? 'rain' : ''}" style="--a:${Math.min(1, (b.sn >= 0.2 ? b.sn / 4 : b.pr / 3)).toFixed(2)}">${amount(b) || '&nbsp;'}</span>
+      <span class="hsl">${(b.sn >= 0.2 || b.pr >= 0.1) && b.sl != null ? slTxt(b.sl) : ''}</span>
       <span class="hw">${b.gust >= 40 ? windArrow(b.dir, 14) + ' ' + Math.round(b.gust) : ''}</span>
     </div>`).join('')}</div>`;
 }
@@ -1252,7 +1272,7 @@ function forecastTable(r, sel) {
     return `<button type="button" class="fc-col${i === sel ? ' on' : ''}" data-i="${i}" title="${esc(dayLabel(d.date, true))}: Powder-Rating ${esc((d.rating || {}).label || '–')}">
       <span class="fc-rt" style="background:${RATING_COL[rt]}"></span>
       <span class="fc-d">${dayNameFc(d.date, i)}</span><span class="fc-dt">${new Date(d.date + 'T12:00').getDate()}.${new Date(d.date + 'T12:00').getMonth() + 1}.</span>
-      <span class="fc-ic">${wxSvg(wx.cloud, sn, Math.max(0, (wx.precip || 0) - (sn || 0) / 1.2), false, 46)}</span>
+      <span class="fc-ic fc-wx">${slLine(r.days, i)}${wxSvg(wx.cloud, sn, Math.max(0, (wx.precip || 0) - (sn || 0) / 1.2), false, 46)}</span>
       <span class="fc-tx ${tCol(wx.tmax)}">${fmt(wx.tmax)}°</span><span class="fc-tn">${fmt(wx.tmin)}°</span>
       <span class="fc-sn" style="--a:${Math.min(1, (sn || 0) / 30).toFixed(2)}">${daily[i] ? rangeTxt(daily[i].min, daily[i].max) : snowTxt(sn)}${(sn || 0) >= 0.5 ? `<small>Ø ${fmt(sn)} cm</small>` : ''}</span>
       <span class="fc-pp">${wx.pp != null ? wx.pp + ' %' : '–'}</span>
@@ -1262,7 +1282,7 @@ function forecastTable(r, sel) {
     </button>`;
   }).join('');
   return `<div class="fc" role="group" aria-label="7-Tage-Vorhersage">${cols}</div>
-    <div class="fc-leg">Zeilen: Tageshöchst/-tiefst · <b>Neuschnee</b> von–bis (wenigstes bis meistes der 7 Modelle, darunter Ø Mittelwert) · Niederschlags-Wahrscheinlichkeit (Anteil der Modelle) · Niederschlag in l/m² · Sonnenstunden · Wind (Richtung, Beaufort). Der farbige Streifen oben zeigt das Powder-Rating, Klick auf einen Tag zeigt die Details unten.</div>`;
+    <div class="fc-leg">Zeilen: Tageshöchst/-tiefst · <b>Neuschnee</b> von–bis (wenigstes bis meistes der 7 Modelle, darunter Ø Mittelwert) · dünne Linie = Schneefallgrenze (je höher, desto weiter oben) · Niederschlags-Wahrscheinlichkeit (Anteil der Modelle) · Niederschlag in l/m² · Sonnenstunden · Wind (Richtung, Beaufort). Der farbige Streifen oben zeigt das Powder-Rating, Klick auf einen Tag zeigt die Details unten.</div>`;
 }
 
 // kompakte Wochenzeile für die Favoriten-Kacheln
@@ -1271,7 +1291,7 @@ function weekRow(r) {
   return `<div class="wk">${r.days.map((d, i) => {
     const wx = d.wx || {}, sn = daily[i] ? daily[i].snow : wx.snow;
     return `<div class="wk-c"><span class="wk-d">${i === 0 ? 'Heute' : WD[new Date(d.date + 'T12:00').getDay()]}</span>
-      ${wxSvg(wx.cloud, sn, Math.max(0, (wx.precip || 0) - (sn || 0) / 1.2), false, 32)}
+      <span class="wk-wx">${slLine(r.days, i)}${wxSvg(wx.cloud, sn, Math.max(0, (wx.precip || 0) - (sn || 0) / 1.2), false, 32)}</span>
       <span class="wk-t"><b class="${tCol(wx.tmax)}">${fmt(wx.tmax)}°</b> ${fmt(wx.tmin)}°</span>
       <span class="wk-s" style="--a:${Math.min(1, (sn || 0) / 30).toFixed(2)}">${daily[i] ? rangeTxt(daily[i].min, daily[i].max, '') : '–'}</span></div>`;
   }).join('')}</div>`;
